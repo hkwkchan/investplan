@@ -5,10 +5,42 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 
-APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
+APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "web.py"
+CHAT_APP_PATH = (
+    Path(__file__).resolve().parents[1] / "src" / "ui" / "chat.py"
+)
 
 
 class DCAPageTests(unittest.TestCase):
+    def test_standalone_chat_app_has_no_projection_tabs(self) -> None:
+        app = AppTest.from_file(str(CHAT_APP_PATH)).run(timeout=15)
+
+        self.assertFalse(app.exception)
+        self.assertEqual(app.title[0].value, "Investment projection chat")
+        self.assertEqual(len(app.tabs), 0)
+        self.assertEqual(len(app.chat_input), 1)
+
+    def test_standalone_chat_app_prompts_for_model(self) -> None:
+        app = AppTest.from_file(str(CHAT_APP_PATH)).run(timeout=15)
+        app.text_input[0].set_value("").run(timeout=15)
+        app.chat_input[0].set_value(
+            "Project DCA for 5000 monthly over 17 years at 7%"
+        ).run(timeout=15)
+
+        self.assertFalse(app.exception)
+        self.assertIn(
+            "Enter a provider-qualified AI model",
+            app.markdown[-1].value,
+        )
+        self.assertEqual(len(app.chat_message), 2)
+        app.run(timeout=15)
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.chat_message), 2)
+        self.assertEqual(
+            app.session_state["chat_history"][0]["content"],
+            "Project DCA for 5000 monthly over 17 years at 7%",
+        )
+
     def test_both_tabs_place_inputs_and_results_in_30_70_panels(self) -> None:
         app = AppTest.from_file(str(APP_PATH)).run(timeout=15)
 
