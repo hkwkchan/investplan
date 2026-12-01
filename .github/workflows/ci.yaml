@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --extra ui --extra dev
+
+      - name: Check PEP 8 formatting
+        run: uv run --locked --extra dev pycodestyle --max-line-length=120 src tests
+
+      - name: Run tests
+        run: uv run --locked --extra ui python -m unittest discover -s tests -p "test_*.py"
