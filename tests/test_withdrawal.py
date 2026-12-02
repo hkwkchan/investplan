@@ -41,6 +41,12 @@ class ProjectWithdrawalTests(unittest.TestCase):
         self.assertAlmostEqual(first.ending_balance, 900)
         self.assertAlmostEqual(second.requested_withdrawal, 110)
         self.assertAlmostEqual(second.ending_balance, 790)
+        self.assertAlmostEqual(
+            first.ending_balance_pv, 900 / 1.1)
+        self.assertAlmostEqual(
+            second.ending_balance_pv, 790 / 1.1 ** 2)
+        self.assertAlmostEqual(
+            result.ending_balance_pv, 790 / 1.1 ** 2)
         self.assertAlmostEqual(result.total_withdrawn, 210)
         self.assertTrue(result.success)
 
@@ -78,7 +84,27 @@ class ProjectWithdrawalTests(unittest.TestCase):
         self.assertEqual(result.annual_results[0].withdrawal, 100)
         self.assertAlmostEqual(
             result.annual_results[1].requested_withdrawal, 110)
-        self.assertAlmostEqual(result.annual_results[1].ending_balance, 90)
+        self.assertAlmostEqual(result.annual_results[1].ending_balance, 170)
+
+    def test_withdrawal_at_start_of_year_and_remaining_balance_grows(self) -> None:
+        result = project_withdrawal(
+            WithdrawalRequest(
+                initial_balance=1000,
+                annual_withdrawal_rate=0.1,
+                duration_years=2,
+                annual_bond_return=0.1,
+                annual_index_return=0.1,
+                bonds_to_index_ratio=(1, 1),
+            )
+        )
+
+        first, second = result.annual_results
+        self.assertAlmostEqual(first.beginning_balance, 1000)
+        self.assertAlmostEqual(first.withdrawal, 100)
+        self.assertAlmostEqual(first.ending_balance, 990)
+        self.assertAlmostEqual(second.beginning_balance, 990)
+        self.assertAlmostEqual(second.withdrawal, 100)
+        self.assertAlmostEqual(second.ending_balance, 979)
 
     def test_projection_stops_in_first_unfunded_year(self) -> None:
         for withdrawal_order in ("proportional", "bond_first"):
@@ -138,7 +164,7 @@ class ProjectWithdrawalTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(len(result.annual_results), 2)
 
-    def test_loss_can_exhaust_portfolio_before_first_withdrawal(self) -> None:
+    def test_loss_exhausts_portfolio_after_beginning_withdrawal(self) -> None:
         result = project_withdrawal(
             WithdrawalRequest(
                 initial_balance=100,
@@ -149,9 +175,10 @@ class ProjectWithdrawalTests(unittest.TestCase):
             )
         )
         self.assertFalse(result.success)
-        self.assertEqual(len(result.annual_results), 1)
+        self.assertEqual(len(result.annual_results), 2)
         self.assertEqual(result.annual_results[0].year, 1)
-        self.assertEqual(result.total_withdrawn, 0)
+        self.assertEqual(result.annual_results[0].withdrawal, 10)
+        self.assertEqual(result.total_withdrawn, 10)
         self.assertEqual(result.ending_balance, 0)
 
     def test_invalid_inputs_are_rejected(self) -> None:

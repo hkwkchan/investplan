@@ -9,6 +9,11 @@ from investplan import (
 
 
 class ProjectDCATests(unittest.TestCase):
+    def test_annual_return_defaults_to_seven_percent(self) -> None:
+        request = DCARequest(duration_years=1)
+
+        self.assertEqual(request.annual_return, 0.07)
+
     def test_recurring_contributions_with_no_growth(self) -> None:
         result = project_dca(
             DCARequest(
@@ -21,9 +26,10 @@ class ProjectDCATests(unittest.TestCase):
         self.assertEqual(result.recurring_contributions, 1200)
         self.assertEqual(result.total_invested, 1200)
         self.assertEqual(result.ending_balance, 1200)
+        self.assertEqual(result.ending_balance_pv, 1200)
         self.assertEqual(
             result.annual_results,
-            (DCAAnnualResult(1, 1200, 1200, 0),),
+            (DCAAnnualResult(1, 1200, 1200, 0, 1200),),
         )
 
     def test_lump_sum_grows(self) -> None:
@@ -55,6 +61,15 @@ class ProjectDCATests(unittest.TestCase):
         self.assertEqual(len(result.annual_results), 2)
         self.assertAlmostEqual(result.annual_results[0].total_invested, 1200)
         self.assertAlmostEqual(result.annual_results[1].total_invested, 2520)
+        self.assertAlmostEqual(
+            result.annual_results[0].ending_balance_pv,
+            1200 / 1.1,
+        )
+        self.assertAlmostEqual(
+            result.annual_results[1].ending_balance_pv,
+            2520 / 1.1 ** 2,
+        )
+        self.assertAlmostEqual(result.ending_balance_pv, 2520 / 1.1 ** 2)
 
     def test_annual_results_include_balances_and_gains(self) -> None:
         result = project_dca(

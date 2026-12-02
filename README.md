@@ -33,11 +33,13 @@ This standalone app shows an expandable thinking and tool-activity panel while
 it answers DCA or withdrawal questions in plain language. The chat uses LangChain
 tools `DCA` (Dollar-cost averaging) and
 `4% Withdrawal Rule`; enter a provider-qualified AI model in the sidebar.
-Provider examples include `google_genai:gemini-3.5-flash-lite`,
+Successful DCA and withdrawal tool calls also show their projection graph beside
+the assistant response.
+
+Eample model providers include `google_genai:gemini-3.5-flash-lite`,
 `openai:gpt-6.1-sol`, and `claude-sonnet-4-6`. Set the
 matching provider API-key environment variable (`GOOGLE_API_KEY`,
 `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`).
-
 Example chat flow:
 
 ```text
@@ -51,6 +53,10 @@ You: How about 40 years?
  AI: Update the withdrawal projection to 40 years
 ...
 ```
+
+Note: To use another provider, add its LangChain integration package to the `app`
+dependencies in `pyproject.toml` and update `uv.lock` before running the chat.
+
 
 ## Web UI
 

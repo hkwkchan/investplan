@@ -1,8 +1,8 @@
 """Interactive interface for deterministic investment projections."""
 
-import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
+from ui.charts import _format_amount, _render_dca_chart, _render_withdrawal_chart
 
 from investplan import (
     DCARequest,
@@ -11,17 +11,6 @@ from investplan import (
     project_dca,
     project_withdrawal,
 )
-
-
-def _format_amount(amount: float) -> str:
-    magnitude = abs(amount)
-    if magnitude >= 999_995_000:
-        return f"{amount / 1_000_000_000:,.2f}B"
-    if magnitude >= 999_995:
-        return f"{amount / 1_000_000:,.2f}M"
-    if magnitude >= 999.995:
-        return f"{amount / 1_000:,.2f}K"
-    return f"{amount:,.2f}"
 
 
 def _format_withdrawal(annual: WithdrawalAnnualResult) -> str:
@@ -92,53 +81,26 @@ def _render_dca() -> None:
         return
 
     balance, invested, gain = results.columns(3)
-    balance.metric("Ending balance", _format_amount(result.ending_balance))
+    balance.metric(
+        "Ending balance",
+        _format_amount(result.ending_balance),
+        delta=(
+            f"Present Value: "
+            f"{_format_amount(result.ending_balance_pv)}"
+        ),
+        delta_color="off",
+    )
     invested.metric("Total invested", _format_amount(result.total_invested))
     gain.metric(
         "Investment gain / loss",
         _format_amount(result.ending_balance - result.total_invested),
     )
 
-    years = [0, *(annual.year for annual in result.annual_results)]
-    balance_values = [
-        initial_investment,
-        *(annual.ending_balance for annual in result.annual_results),
-    ]
-    invested_values = [
-        initial_investment,
-        *(annual.total_invested for annual in result.annual_results),
-    ]
-    figure = go.Figure()
-    figure.add_scatter(
-        x=years,
-        y=balance_values,
-        customdata=[[_format_amount(value)] for value in balance_values],
-        name="Ending balance",
-        mode="lines",
-        hovertemplate=(
-            "Year %{x}<br>%{customdata[0]}"
-            "<extra>%{fullData.name}</extra>"
-        ),
+    _render_dca_chart(
+        result,
+        {"initial_investment": initial_investment},
+        container=results,
     )
-    figure.add_scatter(
-        x=years,
-        y=invested_values,
-        customdata=[[_format_amount(value)] for value in invested_values],
-        name="Total invested",
-        mode="lines",
-        hovertemplate=(
-            "Year %{x}<br>%{customdata[0]}"
-            "<extra>%{fullData.name}</extra>"
-        ),
-    )
-    figure.update_layout(
-        title="Projection over time",
-        xaxis_title="Year",
-        yaxis_title="Nominal amount",
-        hovermode="x unified",
-    )
-    figure.update_yaxes(tickformat=".3s")
-    results.plotly_chart(figure)
 
 
 def _render_withdrawal() -> None:
@@ -166,8 +128,12 @@ def _render_withdrawal() -> None:
             step=1,
             key="withdrawal_duration_years",
         )
+        withdrawal_rate_hint = st.session_state.get("withdrawal_rate", 4.0)
         annual_withdrawal_rate = st.number_input(
-            "Initial withdrawal rate (%)",
+            (
+                "Withdrawal rate (%) "
+                f"(~{_format_amount(initial_balance * withdrawal_rate_hint / 100 / 12)}/month)"
+            ),
             min_value=0.0,
             max_value=100.0,
             value=4.0,
@@ -242,7 +208,15 @@ def _render_withdrawal() -> None:
         return
 
     ending, withdrawn = results.columns(2)
-    ending.metric("Ending balance", _format_amount(result.ending_balance))
+    ending.metric(
+        "Ending balance",
+        _format_amount(result.ending_balance),
+        delta=(
+            f"Present Value: "
+            f"{_format_amount(result.ending_balance_pv)}"
+        ),
+        delta_color="off",
+    )
     withdrawn.metric("Total withdrawn", _format_amount(result.total_withdrawn))
     if result.success:
         results.success("All planned withdrawals were funded.")
@@ -252,63 +226,15 @@ def _render_withdrawal() -> None:
             f"{result.annual_results[-1].year}; the balance is zero."
         )
 
-    years = [0, *(annual.year for annual in result.annual_results)]
-    initial_bonds = initial_balance * bonds_percent / 100
-    initial_index = initial_balance - initial_bonds
-    bond_values = [
-        initial_bonds,
-        *(annual.bonds_balance for annual in result.annual_results),
-    ]
-    index_values = [
-        initial_index,
-        *(annual.index_balance for annual in result.annual_results),
-    ]
-    portfolio_values = [
-        initial_balance,
-        *(annual.ending_balance for annual in result.annual_results),
-    ]
-    figure = go.Figure()
-    figure.add_scatter(
-        x=years,
-        y=bond_values,
-        customdata=[[_format_amount(value)] for value in bond_values],
-        name="Bonds",
-        mode="lines",
-        hovertemplate=(
-            "Year %{x}<br>%{customdata[0]}"
-            "<extra>%{fullData.name}</extra>"
-        ),
+    _render_withdrawal_chart(
+        result,
+        {
+            "initial_balance": initial_balance,
+            "bond_weight": bonds_percent / 100,
+            "index_weight": (100 - bonds_percent) / 100,
+        },
+        container=results,
     )
-    figure.add_scatter(
-        x=years,
-        y=index_values,
-        customdata=[[_format_amount(value)] for value in index_values],
-        name="Index",
-        mode="lines",
-        hovertemplate=(
-            "Year %{x}<br>%{customdata[0]}"
-            "<extra>%{fullData.name}</extra>"
-        ),
-    )
-    figure.add_scatter(
-        x=years,
-        y=portfolio_values,
-        customdata=[[_format_amount(value)] for value in portfolio_values],
-        name="Total portfolio",
-        mode="lines",
-        hovertemplate=(
-            "Year %{x}<br>%{customdata[0]}"
-            "<extra>%{fullData.name}</extra>"
-        ),
-    )
-    figure.update_layout(
-        title="Portfolio balances over time",
-        xaxis_title="Year",
-        yaxis_title="Nominal amount",
-        hovermode="x unified",
-    )
-    figure.update_yaxes(tickformat=".3s")
-    results.plotly_chart(figure)
     withdrawal_table = pd.DataFrame(
         [
             {

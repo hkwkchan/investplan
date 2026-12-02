@@ -23,7 +23,7 @@ class DCARequest:
     """
 
     duration_years: int
-    annual_return: float
+    annual_return: float = 0.07
     recurring_contribution: float = 0.0
     initial_investment: float = 0.0
     annual_inflation_rate: float = 0.0
@@ -71,6 +71,7 @@ class DCAAnnualResult:
     total_invested: float
     ending_balance: float
     investment_gain: float
+    ending_balance_pv: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,7 @@ class DCAResult:
     recurring_contributions: float
     ending_balance: float
     annual_results: tuple[DCAAnnualResult, ...]
+    ending_balance_pv: float = 0.0
 
 
 def project_dca(request: DCARequest) -> DCAResult:
@@ -115,6 +117,10 @@ def project_dca(request: DCARequest) -> DCAResult:
                     total_invested=total_invested,
                     ending_balance=balance,
                     investment_gain=balance - total_invested,
+                    ending_balance_pv=(
+                        balance
+                        / (1 + request.annual_inflation_rate) ** (year_index + 1)
+                    ),
                 )
             )
 
@@ -123,4 +129,8 @@ def project_dca(request: DCARequest) -> DCAResult:
         recurring_contributions=recurring_contributions,
         ending_balance=balance,
         annual_results=tuple(annual_results),
+        ending_balance_pv=(
+            balance
+            / (1 + request.annual_inflation_rate) ** request.duration_years
+        ),
     )

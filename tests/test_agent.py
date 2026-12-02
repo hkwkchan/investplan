@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from investplan.chat import (
+from investplan.agent import (
     InvestmentAgent,
     _create_investment_agent,
     _dca_projection,
@@ -43,7 +43,7 @@ class ChatToolTests(unittest.TestCase):
 
         raw_agent = ReusableAgent()
         with patch(
-            "investplan.chat._create_investment_agent",
+            "investplan.agent._create_investment_agent",
             return_value=raw_agent,
         ) as create_agent:
             investment_agent = InvestmentAgent(
@@ -65,7 +65,7 @@ class ChatToolTests(unittest.TestCase):
         checkpointer = object()
 
         with (
-            patch("investplan.chat._get_investment_tools", return_value=[]),
+            patch("investplan.agent._get_investment_tools", return_value=[]),
             patch("langchain.agents.create_agent") as create_agent,
         ):
             _create_investment_agent(
@@ -78,7 +78,7 @@ class ChatToolTests(unittest.TestCase):
 
     def test_agent_uses_in_memory_checkpointer_by_default(self) -> None:
         with (
-            patch("investplan.chat._get_investment_tools", return_value=[]),
+            patch("investplan.agent._get_investment_tools", return_value=[]),
             patch(
                 "langgraph.checkpoint.memory.InMemorySaver",
             ) as in_memory_saver,
@@ -111,7 +111,7 @@ class ChatToolTests(unittest.TestCase):
 
         agent = CapturingAgent()
         with patch(
-            "investplan.chat._create_investment_agent",
+            "investplan.agent._create_investment_agent",
             return_value=agent,
         ):
             investment_agent = InvestmentAgent(
@@ -150,6 +150,15 @@ class ChatToolTests(unittest.TestCase):
         self.assertEqual(result["total_invested"], 3400.0)
         self.assertEqual(len(result["annual_results"]), 2)
 
+    def test_dca_projection_tool_defaults_to_seven_percent(self) -> None:
+        result = _dca_projection(
+            duration_years=1,
+            recurring_contribution=100.0,
+        )
+
+        self.assertNotIn("error", result)
+        self.assertAlmostEqual(result["ending_balance"], 1238.03, places=2)
+
     def test_withdrawal_projection_tool_returns_projection_data(self) -> None:
         result = _withdrawal_projection(
             initial_balance=1000.0,
@@ -159,12 +168,17 @@ class ChatToolTests(unittest.TestCase):
             annual_index_return=0.0,
             bond_weight=0.5,
             index_weight=0.5,
+            annual_inflation_rate=0.10,
         )
 
         self.assertNotIn("error", result)
         self.assertTrue(result["success"])
-        self.assertEqual(result["total_withdrawn"], 200.0)
-        self.assertEqual(result["ending_balance"], 800.0)
+        self.assertEqual(result["total_withdrawn"], 210.0)
+        self.assertEqual(result["ending_balance"], 790.0)
+        self.assertAlmostEqual(
+            result["ending_balance_pv"],
+            790.0 / 1.10 ** 2,
+        )
 
     def test_projection_tools_surface_validation_errors(self) -> None:
         dca_result = _dca_projection(duration_years=0, annual_return=0.07)
