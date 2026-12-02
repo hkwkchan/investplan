@@ -1,86 +1,61 @@
 # investplan
 
-`investplan` provides a deterministic DCA projection API. Create a typed
-`DCARequest` and pass it to `project_dca`; the result includes the nominal
-ending balance, total invested, and recurring contributions.
+`investplan` provides deterministic DCA and withdrawal projections through an
+AI chat and a Streamlit web UI.
 
-```python
-from investplan import DCARequest, project_dca
+## Development
 
-result = project_dca(
-    DCARequest(
-        duration_years=20,
-        annual_return=0.07,
-        recurring_contribution=500,
-        initial_investment=10_000,
-        annual_inflation_rate=0.025,
-        inflation_adjust_contributions=True,
-    )
-)
+### Formatting
 
-for yearly_result in result.annual_results:
-    print(
-        yearly_result.year,
-        yearly_result.total_invested,
-        yearly_result.ending_balance,
-        yearly_result.investment_gain,
-    )
-```
+Install development tools with `uv sync --extra dev`. The VS Code workspace uses
+the `ms-python.autopep8` formatter and formats Python files on save with a
+120-character line limit.
 
-Rates are decimal effective annual rates. Contributions are invested at the end
-of each month; the initial investment is invested at the start. This is a
-monthly, constant-return projection, not a historical backtest or a forecast.
-
-## Withdrawal projections
-
-`WithdrawalRequest` uses one constant annual return for bonds and one for the
-index throughout the requested duration. The `bonds_to_index_ratio` is ordered
-as `(bonds, index)`, expressed as decimals, and determines the initial
-allocation; holdings drift afterward. Returns are applied before year-end
-withdrawals. Spending is based on the initial balance and withdrawal rate,
-with optional inflation increases.
-The withdrawal order can be proportional or bond-first. If a planned withdrawal
-cannot be fully funded, the remaining balance is withdrawn and the projection
-stops in that year. The result has `success=False`, and its last annual result
-identifies the first year that could not be fully funded. An exactly funded
-final withdrawal is successful even if it leaves a zero balance. Constant
-returns simplify the projection and do not model volatility or sequence risk.
-
-```python
-from investplan import WithdrawalRequest, project_withdrawal
-
-result = project_withdrawal(
-    WithdrawalRequest(
-        initial_balance=1_000_000,
-        annual_withdrawal_rate=0.04,
-        duration_years=30,
-        annual_bond_return=0.03,
-        annual_index_return=0.08,
-        bonds_to_index_ratio=(0.4, 0.6),
-        withdrawal_order="bond_first",
-    )
-)
-```
-
-## Tests
-
-Install development tools with `uv sync --extra dev`. The VS Code workspace uses the `ms-python.autopep8` formatter and formats
-Python files on save with a 120-character line limit.
-
-CI checks PEP 8 formatting for `src` and `tests` before running the test suite.
+### Tests
 
 Run all unit and UI tests with:
 
 ```sh
-uv run --extra ui python -m unittest discover -s tests -p "test_*.py"
+uv run --extra app --extra dev python -m unittest discover -s tests -p "test_*.py"
 ```
+
+## AI chat
+
+Install the chat dependencies and start the Streamlit app:
+
+```sh
+# Create the `GOOGLE_API_KEY` in Google AI Studio (https://aistudio.google.com/apikey).
+export GOOGLE_API_KEY="your-api-key"
+uv run --extra app streamlit run src/ui/chat.py
+```
+
+This standalone app shows an expandable thinking and tool-activity panel while
+it answers DCA or withdrawal questions in plain language. The chat uses LangChain
+tools `DCA` (Dollar-cost averaging) and
+`4% Withdrawal Rule`; enter a provider-qualified AI model in the sidebar.
+Provider examples include `google_genai:gemini-3.5-flash-lite`,
+`openai:gpt-6.1-sol`, and `claude-sonnet-4-6`. Set the
+matching provider API-key environment variable (`GOOGLE_API_KEY`,
+`OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`).
+
+Example chat flow:
+
+```text
+You: Monthly invest HKD 5000 for 10 years with return 7%
+ AI: Calculate the 10-year DCA projection using DCA tool
+You: How about 25 years?
+ AI: Update the DCA projection to 25 years
+You: 4% withdraw from 10M for 30 years
+ AI: Calculate the 30-year withdrawal projection using 4% Withdrawal Rule tool
+You: How about 40 years?
+ AI: Update the withdrawal projection to 40 years
+...
+```
+
+## Web UI
 
 Run the interactive DCA and withdrawal projections with:
 
 ```sh
-uv run --extra ui streamlit run src/ui/app.py
+uv run --extra app streamlit run src/ui/web.py
 ```
-
-Both projections appear immediately and update whenever an input changes.
-UI result values use two decimal places, with `K`, `M`, and `B` suffixes for
-large amounts.

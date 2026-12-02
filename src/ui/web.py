@@ -337,6 +337,20 @@ def _render_withdrawal() -> None:
 
 
 st.set_page_config(page_title="Investment projections", layout="wide")
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.5rem;
+    }
+    [data-testid="stAppViewContainer"] h1 {
+        margin-top: 0;
+        padding-top: 0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 st.title("Investment projections")
 dca_tab, withdrawal_tab = st.tabs(["DCA", "Withdrawal"])
 
