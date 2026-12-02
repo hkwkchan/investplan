@@ -48,7 +48,7 @@ def _safe_trim(messages: list[Any]) -> list[Any]:
 
 def _dca_projection(
     duration_years: int,
-    annual_return: float,
+    annual_return: float = 0.07,
     recurring_contribution: float = 0.0,
     initial_investment: float = 0.0,
     annual_inflation_rate: float = 0.0,
@@ -172,9 +172,12 @@ You are an investment projection assistant for the investplan package. Use proje
 and project_withdrawal for retirement spending. Ask for missing required values instead of guessing. Treat annual rates
 as decimal numbers in tool calls (7% is 0.07). Explain that results are deterministic nominal projections, not forecasts
 or financial advice. For DCA requests containing one amount and a duration, interpret the amount as the recurring
-monthly contribution unless the user explicitly says it is an initial investment. Preserve parameters from earlier turns
+monthly contribution unless the user explicitly says it is an initial investment or lump sum. For example, "DCA 50000
+for 5 years" means recurring_contribution=50000, initial_investment=0. Preserve parameters from earlier turns
 when the user asks a follow-up and only changes or adds a value. For example, 'what about monthly 5000' changes
 recurring monthly contribution while preserving the prior duration and annual return.
+For withdrawal projections, report the final balance as "Final balance: NOMINAL (Present Value: PV)" when
+ending_balance_pv is available.
 """,
         "checkpointer": checkpointer,
         "middleware": [TrimConversationMiddleware()],

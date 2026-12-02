@@ -1,6 +1,7 @@
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
@@ -12,6 +13,106 @@ CHAT_APP_PATH = (
 
 
 class DCAPageTests(unittest.TestCase):
+    def test_multiple_dca_tool_results_are_kept_in_order(self) -> None:
+        from ui.chat import _parse_tool_output
+
+        first_output = {
+            "ending_balance": 5000.0,
+            "annual_results": [
+                {"year": 1, "ending_balance": 2500.0, "total_invested": 2400.0},
+            ],
+        }
+        second_output = {
+            "ending_balance": 7000.0,
+            "annual_results": [
+                {"year": 1, "ending_balance": 3500.0, "total_invested": 3400.0},
+            ],
+        }
+        projections = [
+            {
+                "tool": "project_dca",
+                "input": {"duration_years": 15},
+                "result": _parse_tool_output(json.dumps(first_output)),
+            },
+            {
+                "tool": "project_dca",
+                "input": {"duration_years": 20},
+                "result": _parse_tool_output(json.dumps(second_output)),
+            },
+        ]
+
+        self.assertEqual(
+            [projection["input"]["duration_years"] for projection in projections],
+            [15, 20],
+        )
+        self.assertEqual(
+            [projection["result"]["ending_balance"] for projection in projections],
+            [5000.0, 7000.0],
+        )
+
+    def test_chat_projection_helpers_draw_dca_and_withdrawal_charts(self) -> None:
+        from ui.chat import _render_dca_chart, _render_withdrawal_chart
+
+        dca = {
+            "annual_results": [
+                {"year": 1, "ending_balance": 1120.0, "total_invested": 1100.0},
+                {"year": 2, "ending_balance": 2240.0, "total_invested": 2200.0},
+            ]
+        }
+        withdrawal = {
+            "annual_results": [
+                {
+                    "year": 1,
+                    "bonds_balance": 400.0,
+                    "index_balance": 600.0,
+                    "ending_balance": 1000.0,
+                },
+                {
+                    "year": 2,
+                    "bonds_balance": 300.0,
+                    "index_balance": 500.0,
+                    "ending_balance": 800.0,
+                },
+            ]
+        }
+
+        with patch("ui.chat.st.plotly_chart") as plotly_chart:
+            _render_dca_chart(dca, {"initial_investment": 100.0})
+            dca_figure = plotly_chart.call_args.args[0]
+            self.assertEqual(dca_figure.data[0].x, (0, 1, 2))
+            self.assertEqual(dca_figure.data[0].y, (100.0, 1120.0, 2240.0))
+
+            _render_withdrawal_chart(
+                withdrawal,
+                {
+                    "initial_balance": 1000.0,
+                    "bond_weight": 0.4,
+                    "index_weight": 0.6,
+                },
+            )
+            withdrawal_figure = plotly_chart.call_args.args[0]
+            self.assertEqual(withdrawal_figure.data[0].y, (400.0, 400.0, 300.0))
+
+    def test_dca_chart_uses_recurring_annual_invested_totals(self) -> None:
+        from ui.chat import _render_dca_chart
+
+        dca = {
+            "annual_results": [
+                {"year": 1, "ending_balance": 61800.0, "total_invested": 600000.0},
+                {"year": 2, "ending_balance": 123600.0, "total_invested": 1200000.0},
+            ]
+        }
+
+        with patch("ui.charts.st.plotly_chart") as plotly_chart:
+            _render_dca_chart(
+                dca,
+                {"initial_investment": 0.0, "recurring_contribution": 50000.0},
+            )
+
+            figure = plotly_chart.call_args.args[0]
+            self.assertEqual(figure.data[0].y, (0.0, 61800.0, 123600.0))
+            self.assertEqual(figure.data[1].y, (0.0, 600000.0, 1200000.0))
+
     def test_standalone_chat_app_has_no_projection_tabs(self) -> None:
         app = AppTest.from_file(str(CHAT_APP_PATH)).run(timeout=15)
 
@@ -104,10 +205,16 @@ class DCAPageTests(unittest.TestCase):
         app.slider[0].set_value(50)
         app.selectbox[0].select("Bond-first")
         app.run(timeout=15)
-
         self.assertFalse(app.exception)
         metrics = app.tabs[1].get("metric")
-        self.assertEqual(metrics[0].value, "800.00")
+        self.assertEqual(
+            metrics[0].value,
+            "800.00",
+        )
+        self.assertEqual(
+            metrics[0].delta,
+            "Present Value: 800.00",
+        )
         self.assertEqual(metrics[1].value, "200.00")
         self.assertEqual(
             app.success[0].value,
@@ -152,7 +259,14 @@ class DCAPageTests(unittest.TestCase):
         app.run(timeout=15)
 
         self.assertFalse(app.exception)
-        self.assertEqual(app.tabs[1].get("metric")[0].value, "1.00M")
+        self.assertEqual(
+            app.tabs[1].get("metric")[0].value,
+            "1.00M",
+        )
+        self.assertEqual(
+            app.tabs[1].get("metric")[0].delta,
+            "Present Value: 1.00M",
+        )
 
     def test_results_update_on_each_input_change(self) -> None:
         app = AppTest.from_file(str(APP_PATH)).run(timeout=15)
@@ -169,8 +283,27 @@ class DCAPageTests(unittest.TestCase):
 
         app.number_input[5].set_value(0.0).run(timeout=15)
         self.assertFalse(app.exception)
-        self.assertEqual(app.tabs[1].get("metric")[0].value, "0.00")
+        self.assertEqual(
+            app.tabs[1].get("metric")[0].value,
+            "0.00",
+        )
+        self.assertEqual(
+            app.tabs[1].get("metric")[0].delta,
+            "Present Value: 0.00",
+        )
         self.assertEqual(app.tabs[0].get("metric")[0].value, "0.00")
+
+    def test_withdrawal_rate_hint_updates_with_balance_and_rate(self) -> None:
+        app = AppTest.from_file(str(APP_PATH)).run(timeout=15)
+        withdrawal_rate = app.tabs[1].get("number_input")[2]
+        self.assertIn("(~3.33K/month)", withdrawal_rate.label)
+
+        app.tabs[1].get("number_input")[0].set_value(1000.0)
+        app.tabs[1].get("number_input")[2].set_value(10.0)
+        app.run(timeout=15)
+
+        withdrawal_rate = app.tabs[1].get("number_input")[2]
+        self.assertIn("(~8.33/month)", withdrawal_rate.label)
 
     def test_withdrawal_controls_update_without_submission(self) -> None:
         app = AppTest.from_file(str(APP_PATH)).run(timeout=15)
@@ -183,6 +316,14 @@ class DCAPageTests(unittest.TestCase):
         app.slider[0].set_value(50)
         app.run(timeout=15)
         self.assertEqual(app.tabs[1].get("metric")[1].value, "210.00")
+        self.assertEqual(
+            app.tabs[1].get("metric")[0].value,
+            "790.00",
+        )
+        self.assertEqual(
+            app.tabs[1].get("metric")[0].delta,
+            "Present Value: 652.89",
+        )
 
         app.number_input[10].set_value(0.0).run(timeout=15)
         self.assertEqual(app.tabs[1].get("metric")[1].value, "200.00")

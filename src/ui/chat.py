@@ -3,11 +3,50 @@
 import json
 
 import streamlit as st
+from ui.charts import _render_dca_chart, _render_withdrawal_chart
+
+
+def _parse_tool_output(output: object) -> dict | None:
+    if isinstance(output, dict):
+        return output
+    if isinstance(output, str):
+        try:
+            parsed = json.loads(output)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def _render_projection(projection: dict) -> None:
+    tool = projection.get("tool")
+    result = projection.get("result")
+    tool_input = projection.get("input", {})
+    if not isinstance(result, dict) or not isinstance(tool_input, dict):
+        return
+    if tool == "project_dca":
+        _render_dca_chart(result, tool_input)
+    elif tool == "project_withdrawal":
+        _render_withdrawal_chart(result, tool_input)
 
 
 st.set_page_config(
     page_title="Investment projection chat",
-    layout="centered",
+    layout="wide",
+)
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.5rem;
+    }
+    [data-testid="stAppViewContainer"] h1 {
+        margin-top: 0;
+        padding-top: 0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 st.title("Investment projection chat")
 st.caption(
@@ -67,6 +106,12 @@ prompt = st.chat_input("Ask about a DCA or retirement withdrawal projection")
 for message in st.session_state.chat_history:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
+        projections = message.get("projections")
+        if not isinstance(projections, list):
+            projection = message.get("projection")
+            projections = [projection] if isinstance(projection, dict) else []
+        for projection in projections:
+            _render_projection(projection)
 
 if not prompt or not prompt.strip():
     st.stop()
@@ -84,7 +129,7 @@ if not model:
     )
     st.stop()
 try:
-    from investplan.chat import InvestmentAgent
+    from investplan.agent import InvestmentAgent
 
     if (
         st.session_state.chat_agent is None
@@ -97,6 +142,12 @@ try:
         st.session_state.chat_agent_model = model
 
     final_text = ""
+    withdrawal_result = None
+    projections: list[dict] = []
+    pending_tool_inputs: dict[str, list[dict]] = {
+        "project_dca": [],
+        "project_withdrawal": [],
+    }
     with st.chat_message("assistant"):
         with st.expander(
             "Thinking and tool activity",
@@ -108,6 +159,9 @@ try:
             ):
                 event_type = event["type"]
                 if event_type == "tool_call":
+                    tool_input = event["input"]
+                    if event["tool"] in pending_tool_inputs:
+                        pending_tool_inputs[event["tool"]].append(tool_input)
                     step = (
                         f"**Calling `{event['tool']}`**\n\n"
                         f"```json\n"
@@ -117,6 +171,24 @@ try:
                     steps.append(step)
                     st.markdown(step)
                 elif event_type == "tool_result":
+                    output = _parse_tool_output(event["output"])
+                    if event["tool"] == "project_withdrawal" and output:
+                        withdrawal_result = output
+                        tool_inputs = pending_tool_inputs["project_withdrawal"]
+                        tool_input = tool_inputs.pop(0) if tool_inputs else {}
+                        projections.append({
+                            "tool": "project_withdrawal",
+                            "input": tool_input,
+                            "result": output,
+                        })
+                    elif event["tool"] == "project_dca" and output:
+                        tool_inputs = pending_tool_inputs["project_dca"]
+                        tool_input = tool_inputs.pop(0) if tool_inputs else {}
+                        projections.append({
+                            "tool": "project_dca",
+                            "input": tool_input,
+                            "result": output,
+                        })
                     step = (
                         f"**`{event['tool']}` returned**\n\n"
                         f"```json\n"
@@ -132,10 +204,29 @@ try:
                 elif event_type == "final":
                     final_text = event["text"]
 
+        if (
+            isinstance(withdrawal_result, dict)
+            and "ending_balance" in withdrawal_result
+            and "ending_balance_pv" in withdrawal_result
+        ):
+            final_text = (
+                f"{final_text}\n\n"
+                "**Final balance:** "
+                f"{withdrawal_result['ending_balance']:,.2f} "
+                "(Present Value: "
+                f"{withdrawal_result['ending_balance_pv']:,.2f})"
+            )
+
         st.markdown(final_text)
+        for projection in projections:
+            _render_projection(projection)
     response = final_text
     st.session_state.chat_history.append(
-        {"role": "assistant", "content": final_text}
+        {
+            "role": "assistant",
+            "content": final_text,
+            "projections": projections,
+        }
     )
 except ImportError as error:
     response = str(error)

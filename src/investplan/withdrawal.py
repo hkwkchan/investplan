@@ -101,6 +101,7 @@ class WithdrawalAnnualResult:
     index_balance: float
     ending_balance: float
     investment_return: float
+    ending_balance_pv: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -111,16 +112,18 @@ class WithdrawalResult:
     ending_balance: float
     success: bool
     annual_results: tuple[WithdrawalAnnualResult, ...]
+    ending_balance_pv: float = 0.0
 
 
 def project_withdrawal(request: WithdrawalRequest) -> WithdrawalResult:
     """Project annual withdrawals using a constant return for each asset class.
 
-    Spending decisions use the year's opening balance; returns are applied
-    over the year and withdrawals are taken at year-end. Fixed spending is
-    based on the initial balance and withdrawal rate, then adjusted each year
-    when annual inflation is non-zero. If a withdrawal cannot be fully funded,
-    the available balance is withdrawn and the projection stops in that year.
+    The planned withdrawal is taken at the beginning of each year. The
+    remaining balance then grows at the asset-class returns for the year.
+    Fixed spending is based on the initial balance and withdrawal rate, then
+    adjusted each year when annual inflation is non-zero. If a withdrawal
+    cannot be fully funded, the available balance is withdrawn and the
+    projection stops in that year.
     """
     bond_weight, index_weight = request.bonds_to_index_ratio
     ratio_total = bond_weight + index_weight
@@ -137,30 +140,30 @@ def project_withdrawal(request: WithdrawalRequest) -> WithdrawalResult:
         if year > 1 and request.annual_inflation_rate != 0:
             planned_withdrawal *= 1 + request.annual_inflation_rate
 
-        bonds_balance *= 1 + request.annual_bond_return
-        index_balance *= 1 + request.annual_index_return
-        pre_withdrawal_balance = bonds_balance + index_balance
-        if beginning_balance > 0:
-            portfolio_return = pre_withdrawal_balance / beginning_balance - 1
-        else:
-            portfolio_return = 0.0
-
-        actual_withdrawal = min(planned_withdrawal, pre_withdrawal_balance)
-        if actual_withdrawal == pre_withdrawal_balance:
+        actual_withdrawal = min(planned_withdrawal, beginning_balance)
+        if actual_withdrawal == beginning_balance:
             bonds_balance = 0.0
             index_balance = 0.0
         elif request.withdrawal_order == "bond_first":
             bond_withdrawal = min(actual_withdrawal, bonds_balance)
             bonds_balance -= bond_withdrawal
             index_balance -= actual_withdrawal - bond_withdrawal
-        elif pre_withdrawal_balance > 0:
+        elif beginning_balance > 0:
             bond_withdrawal = (
-                actual_withdrawal * bonds_balance / pre_withdrawal_balance
+                actual_withdrawal * bonds_balance / beginning_balance
             )
             bonds_balance -= bond_withdrawal
             index_balance -= actual_withdrawal - bond_withdrawal
 
+        post_withdrawal_balance = bonds_balance + index_balance
+        bonds_balance *= 1 + request.annual_bond_return
+        index_balance *= 1 + request.annual_index_return
         ending_balance = bonds_balance + index_balance
+        if post_withdrawal_balance > 0:
+            portfolio_return = ending_balance / post_withdrawal_balance - 1
+        else:
+            portfolio_return = 0.0
+
         total_withdrawn += actual_withdrawal
         annual_results.append(
             WithdrawalAnnualResult(
@@ -172,6 +175,10 @@ def project_withdrawal(request: WithdrawalRequest) -> WithdrawalResult:
                 index_balance=index_balance,
                 ending_balance=ending_balance,
                 investment_return=portfolio_return,
+                ending_balance_pv=(
+                    ending_balance
+                    / (1 + request.annual_inflation_rate) ** year
+                ),
             )
         )
         if actual_withdrawal < planned_withdrawal:
@@ -180,11 +187,20 @@ def project_withdrawal(request: WithdrawalRequest) -> WithdrawalResult:
                 ending_balance=ending_balance,
                 success=False,
                 annual_results=tuple(annual_results),
+                ending_balance_pv=(
+                    ending_balance
+                    / (1 + request.annual_inflation_rate) ** year
+                ),
             )
 
+    ending_year = len(annual_results)
     return WithdrawalResult(
         total_withdrawn=total_withdrawn,
         ending_balance=bonds_balance + index_balance,
         success=True,
         annual_results=tuple(annual_results),
+        ending_balance_pv=(
+            (bonds_balance + index_balance)
+            / (1 + request.annual_inflation_rate) ** ending_year
+        ),
     )
