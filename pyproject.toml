@@ -14,9 +14,12 @@ app = [
     "streamlit>=1.40",
     "plotly>=5.24",
     "langchain>=1,<2",
+    "langchain-chroma>=0.2",
+    "langchain-text-splitters>=0.3",
     "langchain-google-genai>=4,<5",
     "langchain-openai>=1,<2",
     "langchain-anthropic>=1,<2",
+    "requests>=2.32",
 ]
 dev = [
     "autopep8>=2.3.2",

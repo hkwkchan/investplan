@@ -50,8 +50,8 @@ st.markdown(
 )
 st.title("Investment projection chat")
 st.caption(
-    "Ask for DCA or retirement withdrawal projections. "
-    "Results are deterministic examples, not forecasts or advice."
+    "Ask about investing concepts, DCA, or retirement withdrawal projections. "
+    "Projection results are deterministic examples, not forecasts or advice."
 )
 
 st.iframe("""
@@ -98,10 +98,58 @@ if "chat_agent" not in st.session_state:
     st.session_state.chat_agent_model = None
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
+if "wiki_searcher" not in st.session_state:
+    st.session_state.wiki_searcher = None
+    st.session_state.wiki_error = None
+if "wiki_initialized" not in st.session_state:
+    st.session_state.wiki_initialized = False
 
 CHAT_THREAD_ID = "investplan-chat"
 
-prompt = st.chat_input("Ask about a DCA or retirement withdrawal projection")
+if model:
+    try:
+        from investplan.agent import InvestmentAgent
+        from investplan.wiki import WikiArticleSearcher
+
+        if not st.session_state.wiki_initialized:
+            with st.spinner("Preparing Wikipedia knowledge base..."):
+                try:
+                    st.session_state.wiki_searcher = WikiArticleSearcher()
+                except (ImportError, ValueError, RuntimeError, OSError) as error:
+                    st.session_state.wiki_searcher = None
+                    st.session_state.wiki_error = str(error)
+                st.session_state.wiki_initialized = True
+
+        if (
+            st.session_state.chat_agent is None
+            or st.session_state.chat_agent_model != model
+        ):
+            st.session_state.chat_agent = InvestmentAgent(
+                model=model,
+                thread_id=CHAT_THREAD_ID,
+                wiki_searcher=st.session_state.wiki_searcher,
+            )
+            st.session_state.chat_agent_model = model
+        with st.sidebar:
+            st.subheader("Available tools")
+            for available_tool in st.session_state.chat_agent.available_tools:
+                st.markdown(
+                    f"**`{available_tool['name']}`**  \n"
+                    f"{available_tool['description']}"
+                )
+            if st.session_state.wiki_error:
+                st.warning(
+                    "Wikipedia search unavailable: "
+                    f"{st.session_state.wiki_error}"
+                )
+    except (ImportError, ValueError, RuntimeError, OSError) as error:
+        with st.chat_message("assistant"):
+            st.error(str(error))
+        st.stop()
+
+prompt = st.chat_input(
+    "Ask about investing concepts, DCA, or retirement withdrawal projections"
+)
 
 for message in st.session_state.chat_history:
     with st.chat_message(message["role"]):
@@ -129,18 +177,6 @@ if not model:
     )
     st.stop()
 try:
-    from investplan.agent import InvestmentAgent
-
-    if (
-        st.session_state.chat_agent is None
-        or st.session_state.chat_agent_model != model
-    ):
-        st.session_state.chat_agent = InvestmentAgent(
-            model=model,
-            thread_id=CHAT_THREAD_ID,
-        )
-        st.session_state.chat_agent_model = model
-
     final_text = ""
     withdrawal_result = None
     projections: list[dict] = []
