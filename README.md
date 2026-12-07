@@ -117,9 +117,97 @@ Example investment topics you can ask about:
 | Value investing | Buying securities that appear underpriced relative to their intrinsic value through fundamental analysis. |
 | Index fund | A mutual fund or ETF that replicates a market index through low-cost, passive holdings and minimal stock selection. |
 
+### Docker
+
+You can also use Docker to setup and run AI chat locally:
+
+Build the docker image:
+
+```sh
+docker build -t investplan .
+```
+
+Run the Streamlit app:
+```sh
+mkdir -p data
+docker run --rm -p 8501:8501 \
+  -v "$(pwd)/data:/app/data" \
+  -e GOOGLE_API_KEY="$GOOGLE_API_KEY" \
+  -e GOOGLE_EMBEDDING_MODEL="models/gemini-embedding-2" \
+  investplan
+```
+
+The `data/` directory is copied into the Docker image and is therefore available
+when running locally or on Cloud Run. The optional local `-v` mount replaces the
+image directory with a persistent host directory.
+
+Cloud Run container filesystems are ephemeral. Rebuilding and redeploying the
+image restores the data. Runtime additions or database updates may be lost when
+an instance restarts or is replaced.
+
+### Google Cloud Run
+
+Set the Google Cloud project and region:
+
+```sh
+gcloud auth login [--no-browser] # --no-browser: If in a remote machine or use '--no-launch-browser' if in Windows WSL
+gcloud config set project "<GCLOUD_PROJECT_ID>"
+
+export REGION="<Region: e.g. asia-southeast1>"
+export PROJECT_ID="<GCLOUD_PROJECT_ID>"
+export IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/investplan/investplan"
+```
+
+Enable the required APIs and create an Artifact Registry repository once (If not yet enabled):
+
+```sh
+gcloud services enable \
+  run.googleapis.com \
+  artifactregistry.googleapis.com \
+  secretmanager.googleapis.com
+
+gcloud artifacts repositories create investplan \
+  --repository-format=docker \
+  --location="$REGION" \
+  --description="Investplan container images"
+```
+
+Build and push the image:
+
+```sh
+docker build -t "$IMAGE" .
+docker push "$IMAGE"
+```
+
+Create the Google API key as a Secret Manager secret:
+
+```sh
+printf "%s" "your-google-api-key" | \
+  gcloud secrets create GOOGLE_API_KEY \
+  --data-file=- \
+  --replication-policy=automatic
+```
+
+Deploy the image to Cloud Run:
+
+```sh
+gcloud run deploy investplan \
+  --image="$IMAGE" \
+  --region="$REGION" \
+  --platform=managed \
+  --allow-unauthenticated \
+  --memory=2Gi \
+  --cpu=1 \
+  --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest \
+  --set-env-vars=GOOGLE_EMBEDDING_MODEL=models/gemini-embedding-2
+```
+
+Cloud Run provides the HTTPS service URL after deployment. The container uses
+the service-provided `PORT` environment variable automatically.
+
 ## Web UI
 
-Run the interactive DCA and withdrawal projections with:
+Run the web UI without AI model with interactive DCA and withdrawal projections with:
 
 ```sh
 uv run --extra app streamlit run src/ui/web.py

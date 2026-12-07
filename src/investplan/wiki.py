@@ -12,7 +12,7 @@ _WIKI_BASE_URL = "https://en.wikipedia.org/wiki"
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 CACHE_DIR = _PROJECT_ROOT / "data" / "wikipedia"
-PERSIST_DIR = _PROJECT_ROOT / "chroma_langchain_db"
+PERSIST_DIR = _PROJECT_ROOT / "data" / "chroma_langchain_db"
 COLLECTION_NAME = "investment_principles"
 EMBEDDING_MODEL = (
     os.environ.get("GOOGLE_EMBEDDING_MODEL") or "models/gemini-embedding-2"
