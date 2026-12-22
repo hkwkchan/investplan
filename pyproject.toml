@@ -1,7 +1,7 @@
 [project]
 name = "investplan"
 version = "0.1.0"
-description = "Add your description here"
+description = "Deterministic DCA and retirement-withdrawal projections with a Streamlit UI and AI chat"
 readme = "README.md"
 authors = [
     { name = "hkwkchan", email = "hkwkchan@github.com" }
