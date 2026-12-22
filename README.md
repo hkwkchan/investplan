@@ -1,5 +1,7 @@
 # investplan
 
+<img src="assets/investplan-icon.svg" width="120" alt="Investplan icon">
+
 `investplan` provides deterministic DCA and withdrawal projections through an
 AI chat and a Streamlit web UI.
 
