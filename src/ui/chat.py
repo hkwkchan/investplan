@@ -32,6 +32,7 @@ def _render_projection(projection: dict) -> None:
 
 st.set_page_config(
     page_title="Investment projection chat",
+    page_icon="assets/investplan-icon.svg",
     layout="wide",
 )
 st.markdown(
