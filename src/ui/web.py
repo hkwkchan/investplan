@@ -262,7 +262,11 @@ def _render_withdrawal() -> None:
     results.dataframe(withdrawal_table)
 
 
-st.set_page_config(page_title="Investment projections", layout="wide")
+st.set_page_config(
+    page_title="Investment projections",
+    page_icon="assets/investplan-icon.svg",
+    layout="wide",
+)
 st.markdown(
     """
     <style>
